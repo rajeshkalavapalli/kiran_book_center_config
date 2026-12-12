@@ -16,6 +16,18 @@ exports.getProfile = async (req, res) => {
     }
 };
 
+exports.getActivity = async (req, res) => {
+    try {
+        const customerId = req.customer.customerId;
+        const result = await accountService.getActivity(customerId);
+        res.set('Cache-Control', 'no-store');
+        return res.status(200).json(result);
+    } catch (err) {
+        if (!err.status) console.log('error while checking for changes', err);
+        return res.status(err.status || 500).json({ message: err.status ? err.message : 'Failed to check for changes.' });
+    }
+};
+
 exports.updateProfile = async (req, res) => {
     try {
         const customerId = req.customer.customerId;

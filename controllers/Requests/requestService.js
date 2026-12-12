@@ -9,11 +9,39 @@ const requestDA = require('./requestDA');
 const ATTACH = { types: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], maxBytes: 5 * 1024 * 1024, maxFiles: 3 };
 const MAX_LINES = 200;
 const CAN_CANCEL = ['SUBMITTED', 'UNDER_REVIEW', 'QUOTED'];
+const PAY_LABEL = { UPI: 'UPI', BANK: 'bank transfer', SHOP: 'paying at the shop' };
 
 /* ---------------- helpers (used only inside this file) ---------------- */
 
 const cleanNo = (requestNo) => String(requestNo || '').trim().toUpperCase();
 const todayInIndia = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+
+// A setting counts only once the owner has filled it in (the first install has "[PLACEHOLDER] …" values).
+const isFilled = (value) => Boolean(value && String(value).trim() && !/^\[PLACEHOLDER\]/i.test(String(value).trim()));
+
+// How this request can be paid, following admin → Settings → Payments:
+//   UPI   "Pay later via UPI" is on and a UPI ID is filled in
+//   BANK  the bank account and IFSC are filled in (bank transfer has no switch of its own)
+//   SHOP  "Cash on delivery / pay at shop" is on and the customer is collecting (pickup)
+// Cash on delivery is not offered on quotes: a quote's books are dispatched only after the payment is recorded.
+const isOn = (value) => String(value).toLowerCase() === 'true';
+const payOptions = async (fulfilmentType) => {
+    const s = await requestDA.getPaymentSettings();
+    const options = [];
+    if (isOn(s['payment.upiLaterEnabled']) && isFilled(s['payment.upiId'])) options.push('UPI');
+    if (isFilled(s['payment.bankAccount']) && isFilled(s['payment.bankIfsc'])) options.push('BANK');
+    if (isOn(s['payment.codEnabled']) && fulfilmentType === 'PICKUP') options.push('SHOP');
+    return options;
+};
+
+// Locks a request whose quote the customer has accepted and that is still unpaid, or explains why not.
+const lockAcceptedUnpaid = async (tx, customerId, no) => {
+    const r = await requestDA.lockRequestByNo(tx, customerId, no);
+    if (!r) throw fail(404, 'Request not found.');
+    if (r.Status !== 'QUOTED' || !r.AcceptedOn) throw fail(409, 'Accept the quote first.');
+    if (r.PaymentStatus === 'PAID') throw fail(409, 'This request is already paid.');
+    return r;
+};
 
 // Checks the form and returns clean values, or throws a message the customer can act on.
 const validateRequest = (b) => {
@@ -117,7 +145,8 @@ exports.getRequestByNo = async (customerId, requestNo) => {
     try {
         const { request, items, history, attachments } = await requestDA.getRequestByNo(customerId, cleanNo(requestNo));
         if (!request) throw fail(404, "We couldn't find that request on your account.");
-        const result = { ...request, Items: items, History: history, Attachments: attachments };
+        const waitingForPayment = request.Status === 'QUOTED' && request.AcceptedOn && request.PaymentStatus !== 'PAID';
+        const result = { ...request, PayOptions: waitingForPayment ? await payOptions(request.FulfilmentType) : [], Items: items, History: history, Attachments: attachments };
         return result;
     } catch (err) {
         if (!err.status) console.log('error in requestService.getRequestByNo', err);
@@ -143,6 +172,48 @@ exports.acceptQuote = async (customerId, requestNo) => {
         return result;
     } catch (err) {
         if (!err.status) console.log('error in requestService.acceptQuote', err);
+        throw err;
+    }
+};
+
+// The customer chooses how to pay an accepted quote: UPI, BANK or SHOP (only the options payOptions allows).
+exports.choosePayMethod = async (customerId, requestNo, method) => {
+    try {
+        const no = cleanNo(requestNo);
+        await requestDA.withTransaction(async (tx) => {
+            const r = await lockAcceptedUnpaid(tx, customerId, no);
+            if (!(await payOptions(r.FulfilmentType)).includes(method)) throw fail(400, 'Choose one of the payment options shown.');
+            if (r.PayMethod === method && !r.PayClaimedOn) return;
+            await requestDA.setPayMethod(tx, r.RequestId, method);
+            await requestDA.insertRequestHistory(tx, { requestId: r.RequestId, status: 'QUOTED', note: method === 'SHOP' ? "You'll pay at the shop when you collect." : `You chose to pay by ${PAY_LABEL[method]}.`, customerId });
+        });
+        await audit({ actorId: customerId, action: 'QUOTE_PAY_METHOD', entityType: 'Request', entityId: no, details: { method } });
+        const result = await exports.getRequestByNo(customerId, no);
+        return result;
+    } catch (err) {
+        if (!err.status) console.log('error in requestService.choosePayMethod', err);
+        throw err;
+    }
+};
+
+// The customer says they've paid by UPI or bank transfer. The shop confirms it by recording the payment.
+exports.markPaymentSent = async (customerId, requestNo, reference) => {
+    try {
+        const no = cleanNo(requestNo);
+        const ref = text(reference, 100);
+        if (ref && !/^[A-Za-z0-9 /-]{4,100}$/.test(ref)) throw fail(400, 'Enter the reference as shown in your UPI or bank app (letters and numbers only).');
+        await requestDA.withTransaction(async (tx) => {
+            const r = await lockAcceptedUnpaid(tx, customerId, no);
+            if (r.PayMethod !== 'UPI' && r.PayMethod !== 'BANK') throw fail(409, 'Choose UPI or bank transfer first.');
+            if (r.PayClaimedOn) return;
+            await requestDA.markPayClaimed(tx, r.RequestId, ref);
+            await requestDA.insertRequestHistory(tx, { requestId: r.RequestId, status: 'QUOTED', note: `You told the shop you've paid by ${PAY_LABEL[r.PayMethod]}${ref ? ` (ref ${ref})` : ''}. Waiting for the shop to confirm.`, customerId });
+        });
+        await audit({ actorId: customerId, action: 'QUOTE_PAYMENT_SENT', entityType: 'Request', entityId: no });
+        const result = await exports.getRequestByNo(customerId, no);
+        return result;
+    } catch (err) {
+        if (!err.status) console.log('error in requestService.markPaymentSent', err);
         throw err;
     }
 };

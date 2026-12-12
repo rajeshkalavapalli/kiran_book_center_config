@@ -82,6 +82,18 @@ exports.getProfile = async (customerId) => {
     }
 };
 
+// The "anything new?" check: a stamp that changes whenever one of this customer's orders or requests changes.
+exports.getActivity = async (customerId) => {
+    try {
+        const a = await accountDA.getActivity(customerId);
+        const result = { stamp: `o${a.OrdersAt}-r${a.RequestsAt}`, orders: String(a.OrdersAt), requests: String(a.RequestsAt) };
+        return result;
+    } catch (err) {
+        if (!err.status) console.log('error in accountService.getActivity', err);
+        throw err;
+    }
+};
+
 exports.updateProfile = async (customerId, name, email) => {
     try {
         if (!text(name, 120)) throw fail(400, 'Enter your name.');

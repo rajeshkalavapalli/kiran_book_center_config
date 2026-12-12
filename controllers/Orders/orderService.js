@@ -148,13 +148,40 @@ exports.placeOrder = async (signedInCustomer, orderData) => {
 };
 
 // All orders of the signed-in customer, with up to 3 item thumbnails each.
+// Shop orders and paid quotes together, newest first. A paid quote has Kind 'REQUEST' and is dated by its payment.
+// If database script 09 hasn't been run yet (no PaidOn column), only shop orders are listed.
 exports.getOrders = async (customerId) => {
     try {
-        const [orders, thumbs] = await Promise.all([orderDA.getOrdersByCustomer(customerId), orderDA.getOrderThumbnails(customerId)]);
-        const result = orders.map((o) => ({
+        const [orders, thumbs, requests] = await Promise.all([
+            orderDA.getOrdersByCustomer(customerId),
+            orderDA.getOrderThumbnails(customerId),
+            orderDA.getPaidRequestsByCustomer(customerId).catch((err) => {
+                if (/Invalid column name 'PaidOn'/.test(err.message)) return [];
+                throw err;
+            }),
+        ]);
+        const shopOrders = orders.map((o) => ({
+            Kind: 'ORDER',
             ...o,
             Items: thumbs.filter((t) => t.OrderNo === o.OrderNo).map((t) => ({ ProductId: t.ProductId, Title: t.Title, ProductType: t.ProductType, Images: t.Image ? [t.Image] : [] })),
         }));
+        const paidQuotes = requests.map((r) => ({
+            Kind: 'REQUEST',
+            OrderNo: r.RequestNo,
+            RequestType: r.RequestType,
+            InstitutionName: r.InstitutionName,
+            FirstTitle: r.FirstTitle,
+            TitleCount: r.TitleCount,
+            Status: r.Status,
+            FulfilmentType: r.FulfilmentType,
+            PaymentStatus: r.PaymentStatus,
+            PaidVia: r.PaidVia,
+            GrandTotal: r.QuoteTotal,
+            PlacedOn: r.PaidOn,
+            ItemCount: r.ItemCount,
+            Items: [],
+        }));
+        const result = [...shopOrders, ...paidQuotes].sort((a, b) => new Date(b.PlacedOn) - new Date(a.PlacedOn));
         return result;
     } catch (err) {
         if (!err.status) console.log('error in orderService.getOrders', err);

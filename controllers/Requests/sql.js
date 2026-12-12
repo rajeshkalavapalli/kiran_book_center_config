@@ -118,7 +118,11 @@ module.exports = {
                 r.InstitutionName,
                 r.Status,
                 r.QuoteTotal,
+                r.QuoteValidUntil,
                 r.AcceptedOn,
+                r.PaymentStatus,
+                r.PayMethod,
+                r.PayClaimedOn,
                 r.CreatedOn,
                 (SELECT COUNT(*) FROM dbo.ProductRequestItems i WHERE i.RequestId = r.RequestId) AS ItemCount,
                 (SELECT TOP 1 Title FROM dbo.ProductRequestItems i WHERE i.RequestId = r.RequestId ORDER BY LineNumber) AS FirstTitle
@@ -150,12 +154,18 @@ module.exports = {
                 ShipState,
                 ShipPincode,
                 QuoteItemsTotal,
+                QuoteGstTotal,
+                QuotePricesExclGst,
                 QuoteShipping,
                 QuoteTotal,
                 QuoteValidUntil,
                 QuoteNote,
                 QuotedOn,
                 AcceptedOn,
+                PayMethod,
+                PayClaimedOn,
+                PayClaimRef,
+                PaidOn,
                 RejectReason,
                 CourierName,
                 TrackingNo,
@@ -209,7 +219,11 @@ module.exports = {
                 Status,
                 QuoteTotal,
                 QuoteValidUntil,
-                AcceptedOn
+                AcceptedOn,
+                PaymentStatus,
+                FulfilmentType,
+                PayMethod,
+                PayClaimedOn
             FROM dbo.ProductRequests WITH (UPDLOCK, ROWLOCK)
             WHERE RequestNo = @No
               AND CustomerId = @C
@@ -222,6 +236,40 @@ module.exports = {
             SET AcceptedOn = SYSUTCDATETIME(),
                 UpdatedOn = SYSUTCDATETIME()
             WHERE RequestId = @R
+        `;
+    },
+
+    // The customer picks how they'll pay an accepted quote. A new choice clears any earlier "I've paid".
+    SET_PAY_METHOD: () => {
+        return `
+            UPDATE dbo.ProductRequests
+            SET PayMethod = @Method,
+                PayClaimedOn = NULL,
+                PayClaimRef = NULL,
+                UpdatedOn = SYSUTCDATETIME()
+            WHERE RequestId = @R
+        `;
+    },
+
+    // The customer says they've paid; the shop confirms it by recording the payment in admin.
+    MARK_PAY_CLAIMED: () => {
+        return `
+            UPDATE dbo.ProductRequests
+            SET PayClaimedOn = SYSUTCDATETIME(),
+                PayClaimRef = @Ref,
+                UpdatedOn = SYSUTCDATETIME()
+            WHERE RequestId = @R
+        `;
+    },
+
+    // The shop's payment details and switches (admin → Settings → Payments). Decide the options offered for a quote.
+    GET_PAYMENT_SETTINGS: () => {
+        return `
+            SELECT
+                SettingKey,
+                SettingValue
+            FROM dbo.ShopSettings
+            WHERE SettingKey IN ('payment.upiId', 'payment.bankAccount', 'payment.bankIfsc', 'payment.upiLaterEnabled', 'payment.codEnabled')
         `;
     },
 

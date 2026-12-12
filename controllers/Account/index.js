@@ -11,6 +11,7 @@ router.use('/cart', requireCustomer);
 router.use('/wishlist', requireCustomer);
 
 router.get('/account/profile', accountHandler.getProfile);
+router.get('/account/activity', accountHandler.getActivity);
 router.put('/account/profile', accountHandler.updateProfile);
 router.get('/account/addresses', accountHandler.getAddresses);
 router.post('/account/addresses', accountHandler.addAddress);

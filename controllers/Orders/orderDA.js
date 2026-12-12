@@ -68,6 +68,10 @@ exports.getOrdersByCustomer = async (customerId) => {
     return await customQuery(sql.GET_ORDERS_BY_CUSTOMER(), { CustomerId: customerId });
 };
 
+exports.getPaidRequestsByCustomer = async (customerId) => {
+    return await customQuery(sql.GET_PAID_REQUESTS_BY_CUSTOMER(), { CustomerId: customerId });
+};
+
 exports.getOrderThumbnails = async (customerId) => {
     return await customQuery(sql.GET_ORDER_THUMBNAILS(), { CustomerId: customerId });
 };

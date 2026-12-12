@@ -34,6 +34,29 @@ exports.getHomePage = async () => {
     return { featured, examDesk, newArrivals };
 };
 
+exports.getHomeHero = async () => {
+    return await customQuery(sql.GET_HOME_HERO());
+};
+
+exports.getHomeShelves = async () => {
+    return await customQuery(sql.GET_HOME_SHELVES());
+};
+
+exports.getShelfProducts = async ({ orderBy, withSales, top, categoryId, featuredOnly, offerOnly, maxPrice, inStockOnly }) => {
+    return await customQuery(sql.GET_SHELF_PRODUCTS(orderBy, withSales), {
+        Top: top,
+        CategoryId: categoryId,
+        FeaturedOnly: featuredOnly ? 1 : 0,
+        OfferOnly: offerOnly ? 1 : 0,
+        MaxPrice: maxPrice,
+        InStockOnly: inStockOnly ? 1 : 0,
+    });
+};
+
+exports.getContentVersions = async () => {
+    return await customQuery(sql.GET_CONTENT_VERSIONS());
+};
+
 exports.getShippingZones = async () => {
     return await customQuery(sql.GET_SHIPPING_ZONES());
 };

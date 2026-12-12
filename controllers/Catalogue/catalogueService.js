@@ -112,15 +112,103 @@ exports.getProductBySlug = async (slug) => {
     }
 };
 
-// Home page rails (featured, competitive exams, new arrivals) and product counts per top category.
+// Home page: hero picks, the owner's shelves, the automatic rails (used to fill empty hero slots) and product counts per top category.
+// The owner's hero picks, each with the photo to show (HeroImage). Until database/06_home_hero.sql has been run
+// the table doesn't exist: the home page then just uses the automatic picks instead of failing.
+const loadHomeHero = async () => {
+    try {
+        const rows = await catalogueDA.getHomeHero();
+        return rows.map(({ SlotNumber, HeroImageKey, ...p }) => {
+            const product = shape(p);
+            return { ...product, SlotNumber, HeroImage: HeroImageKey || product.Images[0] || null };
+        });
+    } catch (err) {
+        if (/Invalid object name 'dbo\.HomeHeroSlots'/i.test(String(err.message))) return [];
+        throw err;
+    }
+};
+
+// The owner's shelves (admin → Home page → Shelves), each with its products and a "See all" link to the matching
+// shop page. Shelves with nothing to show are left out, so the website never shows an empty row.
+// Until database/08_home_shelves.sql has been run, the two rows the home page always had are used instead.
+const SHELF_SORTS = {
+    featured: 'p.IsFeatured DESC, p.CreatedOn DESC',
+    newest: 'p.CreatedOn DESC',
+    priceLow: 'p.SellingPrice ASC, p.Title',
+    discount: '(p.Mrp - p.SellingPrice) / NULLIF(p.Mrp, 0) DESC, p.Title',
+    bestsellers: 's.Sold DESC, p.Title',
+};
+const FIXED_SORT = { BESTSELLERS: 'bestsellers', NEW: 'newest', OFFER: 'discount', FEATURED: 'newest' };
+// Shop page sort for "See all" (the shop's own sort keys).
+const SHOP_SORT = { featured: null, newest: 'newest', priceLow: 'priceLow', discount: 'discount' };
+
+const shelfSeeAll = (s) => {
+    const q = new URLSearchParams();
+    if (s.Source === 'CATEGORY') q.set('category', s.CategorySlug);
+    if (s.Source === 'PRICE') q.set('max', String(Number(s.MaxPrice)));
+    const sort = s.Source === 'NEW' ? 'newest' : s.Source === 'OFFER' ? 'discount' : SHOP_SORT[s.SortBy] || null;
+    if (sort) q.set('sort', sort);
+    const qs = q.toString();
+    return qs ? `/shop?${qs}` : '/shop';
+};
+
+const loadHomeShelves = async (legacy) => {
+    let rows;
+    try {
+        rows = await catalogueDA.getHomeShelves();
+    } catch (err) {
+        if (!/Invalid object name 'dbo\.HomeShelves'/i.test(String(err.message))) throw err;
+        return [
+            { ShelfId: 'exams', Kicker: 'Exam season', Title: 'Top picks for competitive exams', SeeAll: '/shop?category=competitive-exams', Products: legacy.examDesk },
+            { ShelfId: 'new', Kicker: 'Just arrived', Title: 'New in store', SeeAll: '/shop?sort=newest', Products: legacy.newArrivals },
+        ].filter((s) => s.Products.length);
+    }
+    const shelves = await Promise.all(
+        rows.map(async (s) => {
+            if (s.Source === 'CATEGORY' && !s.CategoryVisible) return null; // no category, or it is hidden
+            const products = await catalogueDA.getShelfProducts({
+                orderBy: SHELF_SORTS[FIXED_SORT[s.Source] || s.SortBy || 'featured'],
+                withSales: s.Source === 'BESTSELLERS',
+                top: s.ItemCount,
+                categoryId: s.Source === 'CATEGORY' ? s.CategoryId : null,
+                featuredOnly: s.Source === 'FEATURED',
+                offerOnly: s.Source === 'OFFER',
+                maxPrice: s.Source === 'PRICE' ? s.MaxPrice : null,
+                inStockOnly: !s.ShowOutOfStock,
+            });
+            if (!products.length) return null;
+            return { ShelfId: s.ShelfId, Kicker: s.Kicker, Title: s.Title, SeeAll: shelfSeeAll(s), Products: products.map(shape) };
+        })
+    );
+    return shelves.filter(Boolean);
+};
+
 exports.getHomePage = async () => {
     try {
-        const { featured, examDesk, newArrivals } = await catalogueDA.getHomePage();
+        const [home, hero] = await Promise.all([catalogueDA.getHomePage(), loadHomeHero()]);
+        const featured = home.featured.map(shape);
+        const examDesk = home.examDesk.map(shape);
+        const newArrivals = home.newArrivals.map(shape);
+        const shelves = await loadHomeShelves({ examDesk, newArrivals });
         const cats = await loadCategories();
         const counts = Object.fromEntries(cats.filter((c) => !c.ParentCategoryId).map((c) => [c.Slug, c.ProductCount]));
-        return { featured: featured.map(shape), examDesk: examDesk.map(shape), newArrivals: newArrivals.map(shape), counts };
+        return { hero, shelves, featured, examDesk, newArrivals, counts };
     } catch (err) {
         if (!err.status) console.log('error in catalogueService.getHomePage', err);
+        throw err;
+    }
+};
+
+// { catalogue, home, settings }: open website pages compare these every 30 seconds and reload what changed.
+// Until database/07_content_version.sql has been run there is nothing to compare: an empty object is returned.
+exports.getContentVersion = async () => {
+    try {
+        const rows = await catalogueDA.getContentVersions();
+        const result = Object.fromEntries(rows.map((r) => [r.Area, Number(r.Version)]));
+        return result;
+    } catch (err) {
+        if (/Invalid object name 'dbo\.ContentVersions'/i.test(String(err.message))) return {};
+        if (!err.status) console.log('error in catalogueService.getContentVersion', err);
         throw err;
     }
 };

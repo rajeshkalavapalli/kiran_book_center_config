@@ -1,6 +1,22 @@
 // SQL for the signed-in customer's profile, addresses, bag and wishlist.
 // Query text only: each entry returns the SQL string, and accountDA.js runs it (sql.NAME()).
 module.exports = {
+    // The website's "anything new on my orders and requests?" check (every ~30 s while signed in).
+    // Every change to an order or request adds a status-history row, so the newest row ids are enough.
+    GET_ACTIVITY: () => {
+        return `
+            SELECT
+                ISNULL((SELECT MAX(h.HistoryId)
+                        FROM dbo.OrderStatusHistory h
+                        JOIN dbo.Orders o ON o.OrderId = h.OrderId
+                        WHERE o.CustomerId = @C), 0) AS OrdersAt,
+                ISNULL((SELECT MAX(h.HistoryId)
+                        FROM dbo.RequestStatusHistory h
+                        JOIN dbo.ProductRequests r ON r.RequestId = h.RequestId
+                        WHERE r.CustomerId = @C), 0) AS RequestsAt
+        `;
+    },
+
     /* ---------------- profile ---------------- */
 
     GET_PROFILE: () => {

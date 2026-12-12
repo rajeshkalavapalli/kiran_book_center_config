@@ -147,6 +147,32 @@ module.exports = {
         `;
     },
 
+    // Paid quotes (requests) of the customer, shown in My orders next to shop orders. PaidVia = how the money came in.
+    GET_PAID_REQUESTS_BY_CUSTOMER: () => {
+        return `
+            SELECT
+                r.RequestNo,
+                r.RequestType,
+                r.InstitutionName,
+                r.Status,
+                r.FulfilmentType,
+                r.PaymentStatus,
+                r.QuoteTotal,
+                r.PaidOn,
+                (SELECT SUM(i.Qty) FROM dbo.ProductRequestItems i
+                  WHERE i.RequestId = r.RequestId AND i.QuotedUnitPrice IS NOT NULL AND ISNULL(i.IsAvailable, 1) = 1) AS ItemCount,
+                (SELECT COUNT(*) FROM dbo.ProductRequestItems i
+                  WHERE i.RequestId = r.RequestId AND i.QuotedUnitPrice IS NOT NULL AND ISNULL(i.IsAvailable, 1) = 1) AS TitleCount,
+                (SELECT TOP 1 i.Title FROM dbo.ProductRequestItems i WHERE i.RequestId = r.RequestId ORDER BY i.LineNumber) AS FirstTitle,
+                (SELECT TOP 1 p.Method FROM dbo.Payments p
+                  WHERE p.RequestId = r.RequestId AND p.Direction = 'IN' ORDER BY p.ReceivedOn DESC) AS PaidVia
+            FROM dbo.ProductRequests r
+            WHERE r.CustomerId = @CustomerId
+              AND r.PaidOn IS NOT NULL
+              AND r.Status <> 'CANCELLED'
+        `;
+    },
+
     // Thumbnails for the order list (first 3 items of each order).
     GET_ORDER_THUMBNAILS: () => {
         return `
@@ -217,7 +243,7 @@ module.exports = {
                 i.GstPercent,
                 i.Qty,
                 i.LineTotal,
-                p.Slug,
+                CASE WHEN p.CategoryId IS NULL THEN NULL ELSE p.Slug END AS Slug, -- no page to open once the shop deleted it
                 p.ProductType,
                 p.Author,
                 ${PRODUCT_IMAGE} AS Image

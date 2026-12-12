@@ -65,6 +65,19 @@ exports.markRequestAccepted = async (tx, requestId) => {
     return await run(tx)(sql.MARK_REQUEST_ACCEPTED(), { R: requestId });
 };
 
+exports.setPayMethod = async (tx, requestId, method) => {
+    return await run(tx)(sql.SET_PAY_METHOD(), { R: requestId, Method: method });
+};
+
+exports.markPayClaimed = async (tx, requestId, reference) => {
+    return await run(tx)(sql.MARK_PAY_CLAIMED(), { R: requestId, Ref: reference });
+};
+
+exports.getPaymentSettings = async () => {
+    const rows = await customQuery(sql.GET_PAYMENT_SETTINGS());
+    return Object.fromEntries(rows.map((r) => [r.SettingKey, r.SettingValue]));
+};
+
 exports.markRequestCancelled = async (tx, requestId) => {
     return await run(tx)(sql.MARK_REQUEST_CANCELLED(), { R: requestId });
 };

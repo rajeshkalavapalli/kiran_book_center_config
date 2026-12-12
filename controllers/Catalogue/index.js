@@ -11,5 +11,6 @@ router.get('/products', catalogueHandler.getProducts);
 router.get('/facets', catalogueHandler.getFacets);
 router.get('/products/:slug', catalogueHandler.getProductBySlug);
 router.get('/home', catalogueHandler.getHomePage);
+router.get('/content-version', catalogueHandler.getContentVersion);
 
 module.exports = router;

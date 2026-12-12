@@ -61,3 +61,29 @@ exports.cancelRequest = async (req, res) => {
         return res.status(err.status || 500).json({ message: err.status ? err.message : 'Failed to cancel the request.' });
     }
 };
+
+exports.choosePayMethod = async (req, res) => {
+    try {
+        const customerId = req.customer.customerId;
+        const { requestNo } = req.params;
+        const { method } = req.body || {};
+        const result = await requestService.choosePayMethod(customerId, requestNo, method);
+        return res.status(200).json(result);
+    } catch (err) {
+        if (!err.status) console.log('error while choosing the payment method', err);
+        return res.status(err.status || 500).json({ message: err.status ? err.message : 'Failed to save how you want to pay.' });
+    }
+};
+
+exports.markPaymentSent = async (req, res) => {
+    try {
+        const customerId = req.customer.customerId;
+        const { requestNo } = req.params;
+        const { reference } = req.body || {};
+        const result = await requestService.markPaymentSent(customerId, requestNo, reference);
+        return res.status(200).json(result);
+    } catch (err) {
+        if (!err.status) console.log('error while noting the payment', err);
+        return res.status(err.status || 500).json({ message: err.status ? err.message : "Failed to tell the shop you've paid." });
+    }
+};

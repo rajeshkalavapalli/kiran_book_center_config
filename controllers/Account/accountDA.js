@@ -86,3 +86,8 @@ exports.addToWishlist = async (customerId, productId) => {
 exports.removeFromWishlist = async (customerId, productId) => {
     return await customQuery(sql.REMOVE_FROM_WISHLIST(), { C: customerId, P: productId });
 };
+
+exports.getActivity = async (customerId) => {
+    const [row] = await customQuery(sql.GET_ACTIVITY(), { C: customerId });
+    return row;
+};
