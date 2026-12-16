@@ -5,11 +5,15 @@ const cors = require('cors');
 const helmet = require('helmet');
 
 const { warmUp } = require('./db');
+const { startReleasing } = require('./controllers/Payments/paymentService');
 
 const app = express();
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
 app.set('trust proxy', 1);
+
+// Razorpay signs the exact text it sends, so its messages are kept as they arrive.
+app.use('/api/payments/razorpay/webhook', express.raw({ type: '*/*', limit: '200kb' }));
 
 // Request attachments (school book lists) arrive as base64 inside JSON: up to 3 files × 5 MB.
 app.use('/api/requests', express.json({ limit: '22mb' }));
@@ -26,6 +30,7 @@ app.use('/api', require('./controllers/Auth'));
 app.use('/api', require('./controllers/Account'));
 app.use('/api', require('./controllers/Orders'));
 app.use('/api', require('./controllers/Requests'));
+app.use('/api', require('./controllers/Payments'));
 app.use('/api', require('./controllers/Files'));
 
 app.use((req, res) => res.status(404).json({ message: 'Not found.' }));
@@ -40,7 +45,14 @@ const PORT = Number(process.env.PORT) || 5100;
 
 if (require.main === module) {
     warmUp();
-    app.listen(PORT, () => console.log(`Kiran Book Center customer API running on port ${PORT}`));
+    startReleasing();
+    app.listen(PORT, (err) => {
+        if (err) {
+            console.error(err.code === 'EADDRINUSE' ? `Port ${PORT} is already in use: this API is already running in another window. Stop that one first.` : err.message);
+            process.exit(1);
+        }
+        console.log(`Kiran Book Center customer API running on port ${PORT}`);
+    });
 }
 
 module.exports = app;

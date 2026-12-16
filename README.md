@@ -1,5 +1,32 @@
 # kiran book center config
 
+# V0.1.17
+- Waits for a sleeping database to wake up (Azure SQL auto-pause) for up to about a minute instead of failing the first request
+- Reads are tried again after a dropped connection; writes are never sent twice
+
+# V0.1.16
+- New GET /suggest for the search bar: up to 8 products, best match first
+- Delivery is free when every product in the order has free shipping, otherwise the area's charge is added once. "Free above an amount" is no longer used
+- Products, bag, checkout and quotes return FreeShipping, and the MRP and discount of quoted lines
+- Needs database script 12_shipping_and_quote_discount.sql
+
+# V0.1.15
+- Order details return EtaDays: the usual delivery days of the order's zone
+
+# V0.1.14
+- Order details return PaidOnlineNote: how an online order was paid (UPI, card, net banking)
+
+# V0.1.13
+- Online payments with Razorpay for orders and accepted quotes: POST /api/payments/razorpay/start, /verify and /check, and /webhook for messages from Razorpay
+- A payment counts only after its signature is checked and Razorpay confirms it; the same payment is recorded once, however often it is reported
+- Unpaid online orders are cancelled after the holding time and their stock returned; a payment that arrives after that, or twice, is refunded automatically
+- New .env lines: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET, RAZORPAY_HOLD_MINUTES (see .env.example)
+- Starting the API while it is already running now says so instead of "running"
+
+# V0.1.12
+- New: POST /api/orders/:orderNo/payment-sent (optional reference): the customer says they've paid a UPI order. Kept in the order history and audit log; the shop still confirms the payment
+- Order details return PaymentSentOn and PaymentSentRef
+
 # V0.1.11
 - Security update of an indirect package (cross-spawn)
 

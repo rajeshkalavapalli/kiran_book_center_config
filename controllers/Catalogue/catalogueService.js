@@ -4,6 +4,7 @@
 const { fail, text } = require('../../utils/access');
 const { publicSettings } = require('../../utils/shop');
 const catalogueDA = require('./catalogueDA');
+const { isOnlineOn } = require('../Payments/paymentService');
 
 const TYPES = ['BOOK', 'STATIONERY', 'NOTEBOOK', 'KIT'];
 // Fixed ORDER BY expressions; the query string only picks a key, so no user text reaches the SQL.
@@ -15,6 +16,7 @@ const SORTS = {
     discount: '(Mrp - SellingPrice) / NULLIF(Mrp, 0) DESC, Title',
 };
 const CATEGORY_CACHE_MS = 60000;
+const SUGGESTIONS = 8;
 
 /* ---------------- helpers ---------------- */
 
@@ -36,7 +38,8 @@ const loadCategories = async () => {
 exports.getShopSettings = async () => {
     try {
         const [settings, zones] = await Promise.all([publicSettings(), catalogueDA.getShippingZones()]);
-        return { settings, zones };
+        // Online payment shows on the website only when it is switched on and its keys are set up.
+        return { settings: { ...settings, 'payment.razorpayEnabled': String(isOnlineOn(settings)) }, zones };
     } catch (err) {
         if (!err.status) console.log('error in catalogueService.getShopSettings', err);
         throw err;
@@ -79,6 +82,20 @@ exports.getProducts = async (filters) => {
         return { items: rows.map(shape), total: rows[0]?.TotalCount || 0, page, pageSize };
     } catch (err) {
         if (!err.status) console.log('error in catalogueService.getProducts', err);
+        throw err;
+    }
+};
+
+// Up to 8 products for what is typed so far in the search bar (from the first letter).
+exports.getSuggestions = async (typed) => {
+    try {
+        const term = text(typed, 60);
+        if (!term) return [];
+        const t = term.replace(/[%_[]/g, '[$&]');
+        const rows = await catalogueDA.getSuggestions({ start: `${t}%`, word: `% ${t}%`, any: term.length > 2 ? `%${t}%` : null, top: SUGGESTIONS });
+        return rows.map(shape);
+    } catch (err) {
+        if (!err.status) console.log('error in catalogueService.getSuggestions', err);
         throw err;
     }
 };

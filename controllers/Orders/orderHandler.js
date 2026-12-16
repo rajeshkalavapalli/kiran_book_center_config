@@ -61,6 +61,19 @@ exports.getOrderByNo = async (req, res) => {
     }
 };
 
+exports.markPaymentSent = async (req, res) => {
+    try {
+        const { customerId } = req.customer;
+        const { orderNo } = req.params;
+        const { reference } = req.body || {};
+        const result = await orderService.markPaymentSent(customerId, orderNo, reference);
+        return res.status(200).json(result);
+    } catch (err) {
+        if (!err.status) console.log('error while saving that the order was paid', err);
+        return res.status(err.status || 500).json({ message: err.status ? err.message : 'Failed to tell the shop about your payment.' });
+    }
+};
+
 exports.cancelOrder = async (req, res) => {
     try {
         const customerId = req.customer.customerId;

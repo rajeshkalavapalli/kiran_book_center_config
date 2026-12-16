@@ -34,6 +34,17 @@ exports.getProducts = async (req, res) => {
     }
 };
 
+exports.getSuggestions = async (req, res) => {
+    try {
+        const { q } = req.query;
+        const result = await catalogueService.getSuggestions(q);
+        return res.status(200).json(result);
+    } catch (err) {
+        if (!err.status) console.log('error while searching', err);
+        return res.status(err.status || 500).json({ message: err.status ? err.message : 'Search is not working right now.' });
+    }
+};
+
 exports.getFacets = async (req, res) => {
     try {
         const result = await catalogueService.getFacets();

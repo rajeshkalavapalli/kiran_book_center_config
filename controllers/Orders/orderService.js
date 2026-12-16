@@ -7,6 +7,7 @@ const { issueToken } = require('../../utils/auth');
 const { allSettings, isOn, zoneFor, deliveryCharge, moveStock, audit, isPincode, STATES } = require('../../utils/shop');
 const { validateNew, createCustomer, publicCustomer } = require('../Auth/authService');
 const { cleanAddress, saveAddress } = require('../Account/accountService');
+const { isOnlineOn, holdMinutes } = require('../Payments/paymentService');
 const orderDA = require('./orderDA');
 
 const CUSTOMER_CAN_CANCEL = ['PLACED', 'CONFIRMED'];
@@ -53,7 +54,8 @@ const checkOrderRequest = (s, signedIn, body) => {
     const method = body.paymentMethod;
     if (method === 'COD' && !isOn(s, 'payment.codEnabled')) throw fail(400, 'Cash on delivery is not available right now.');
     if (method === 'UPI_LATER' && !isOn(s, 'payment.upiLaterEnabled')) throw fail(400, 'Pay later via UPI is not available right now.');
-    if (!['COD', 'UPI_LATER'].includes(method)) throw fail(400, "Choose how you'd like to pay.");
+    if (method === 'RAZORPAY' && !isOnlineOn(s)) throw fail(400, 'Online payment is not available right now.');
+    if (!['COD', 'UPI_LATER', 'RAZORPAY'].includes(method)) throw fail(400, "Choose how you'd like to pay.");
     if (fulfilment === 'PICKUP' && !isOn(s, 'order.pickupEnabled')) throw fail(400, 'Pickup from the shop is not available right now.');
     const address = fulfilment === 'DELIVERY' ? cleanAddress(body.address) : null;
     if (!signedIn) {
@@ -78,7 +80,6 @@ exports.getCheckoutQuote = async (cart, fulfilment, address) => {
     try {
         const s = await allSettings();
         const items = await priceCart(cart, maxQtyFrom(s));
-        const subtotal = items.reduce((n, i) => n + i.LineTotal, 0);
         let zone = null;
         let needsAddress = false;
         if (fulfilment === 'PICKUP') {
@@ -87,12 +88,12 @@ exports.getCheckoutQuote = async (cart, fulfilment, address) => {
             zone = await zoneFor({ pincode: address.Pincode, state: address.State });
             if (!zone) throw fail(400, NO_DELIVERY);
         } else needsAddress = true;
-        const shipping = fulfilment === 'PICKUP' ? 0 : deliveryCharge(zone, subtotal);
+        const shipping = fulfilment === 'PICKUP' ? 0 : deliveryCharge(zone, items);
         return {
             ...totals(items, shipping),
-            zone: zone ? { Code: zone.Code, Name: zone.Name, Charge: Number(zone.Charge), FreeAbove: zone.FreeAbove == null ? null : Number(zone.FreeAbove), EtaDays: zone.EtaDays } : null,
+            zone: zone ? { Code: zone.Code, Name: zone.Name, Charge: Number(zone.Charge), EtaDays: zone.EtaDays } : null,
             needsAddress,
-            items: items.map((i) => ({ ProductId: i.ProductId, Title: i.Title, Qty: i.Qty, UnitPrice: i.UnitPrice, LineTotal: i.LineTotal, StockQty: i.StockQty })),
+            items: items.map((i) => ({ ProductId: i.ProductId, Title: i.Title, Qty: i.Qty, UnitPrice: i.UnitPrice, LineTotal: i.LineTotal, StockQty: i.StockQty, FreeShipping: i.FreeShipping })),
         };
     } catch (err) {
         if (!err.status) console.log('error in orderService.getCheckoutQuote', err);
@@ -119,10 +120,9 @@ exports.placeOrder = async (signedInCustomer, orderData) => {
                 customerId = created.CustomerId;
             }
             const items = await priceCart(orderData.cart, maxQtyFrom(s), tx);
-            const subtotal = items.reduce((n, i) => n + i.LineTotal, 0);
             const zone = address ? await zoneFor({ pincode: address.Pincode, state: address.State }, tx) : null;
             if (address && !zone) throw fail(400, NO_DELIVERY);
-            const t = totals(items, address ? deliveryCharge(zone, subtotal) : 0);
+            const t = totals(items, address ? deliveryCharge(zone, items) : 0);
 
             const orderNo = `KBC-${String(await orderDA.nextOrderNo(tx)).padStart(6, '0')}`;
             const orderId = await orderDA.insertOrder(tx, { orderNo, customerId, fulfilment, paymentMethod: method, address, zoneId: zone?.ZoneId, totals: t, note: text(orderData.note, 500) });
@@ -194,10 +194,39 @@ exports.getOrderByNo = async (customerId, orderNo) => {
     try {
         const { order, items, history, invoice } = await orderDA.getOrderByNo(customerId, cleanNo(orderNo));
         if (!order) throw fail(404, "We couldn't find that order on your account.");
-        const result = { ...order, Items: items.map(({ Image, ...i }) => ({ ...i, Images: Image ? [Image] : [] })), History: history, Invoice: invoice || null };
+        // An online order is cancelled by itself when it isn't paid by then.
+        const PayBefore = order.PaymentMethod === 'RAZORPAY' && order.PaymentStatus === 'PENDING' && order.Status === 'PLACED' ? new Date(new Date(order.PlacedOn).getTime() + holdMinutes() * 60000) : null;
+        const result = { ...order, PayBefore, Items: items.map(({ Image, ...i }) => ({ ...i, Images: Image ? [Image] : [] })), History: history, Invoice: invoice || null };
         return result;
     } catch (err) {
         if (!err.status) console.log('error in orderService.getOrderByNo', err);
+        throw err;
+    }
+};
+
+// The customer says they've paid a UPI order. The shop confirms it by recording the payment.
+// Kept in the order's history as PAYMENT_SENT with the reference as its note; sending again with another reference corrects it.
+exports.markPaymentSent = async (customerId, orderNo, reference) => {
+    try {
+        const no = cleanNo(orderNo);
+        const ref = text(reference, 100);
+        if (ref && !/^[A-Za-z0-9 /-]{4,100}$/.test(ref)) throw fail(400, 'Enter the reference as shown in your UPI or bank app (letters and numbers only).');
+        const saved = await orderDA.withTransaction(async (tx) => {
+            const o = await orderDA.lockOrderByNo(tx, customerId, no);
+            if (!o) throw fail(404, 'Order not found.');
+            if (o.Status === 'CANCELLED') throw fail(409, 'This order is cancelled.');
+            if (o.PaymentMethod !== 'UPI_LATER') throw fail(409, "This order isn't paid online.");
+            if (o.PaymentStatus !== 'PENDING') return false; // the shop has already recorded it
+            const last = await orderDA.getLastPaymentSent(tx, o.OrderId);
+            if (last && (!ref || last.Note === ref)) return false; // a second tap
+            await orderDA.insertOrderHistory(tx, { orderId: o.OrderId, status: 'PAYMENT_SENT', note: ref, customerId });
+            return true;
+        });
+        if (saved) await audit({ actorId: customerId, action: 'ORDER_PAYMENT_SENT', entityType: 'Order', entityId: no });
+        const result = await exports.getOrderByNo(customerId, no);
+        return result;
+    } catch (err) {
+        if (!err.status) console.log('error in orderService.markPaymentSent', err);
         throw err;
     }
 };

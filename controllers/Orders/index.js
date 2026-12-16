@@ -13,6 +13,7 @@ router.post('/track', orderHandler.trackOrder);
 
 router.get('/orders', requireCustomer, orderHandler.getOrders);
 router.get('/orders/:orderNo', requireCustomer, orderHandler.getOrderByNo);
+router.post('/orders/:orderNo/payment-sent', requireCustomer, orderHandler.markPaymentSent);
 router.post('/orders/:orderNo/cancel', requireCustomer, orderHandler.cancelOrder);
 router.get('/orders/:orderNo/invoice', requireCustomer, orderHandler.getInvoice);
 

@@ -182,6 +182,8 @@ module.exports = {
                 i.Publisher,
                 i.ClassLevel,
                 i.Qty,
+                i.Mrp,
+                i.DiscountPercent,
                 i.QuotedUnitPrice,
                 i.IsAvailable
             FROM dbo.ProductRequestItems i
@@ -269,7 +271,7 @@ module.exports = {
                 SettingKey,
                 SettingValue
             FROM dbo.ShopSettings
-            WHERE SettingKey IN ('payment.upiId', 'payment.bankAccount', 'payment.bankIfsc', 'payment.upiLaterEnabled', 'payment.codEnabled')
+            WHERE SettingKey IN ('payment.upiId', 'payment.bankAccount', 'payment.bankIfsc', 'payment.upiLaterEnabled', 'payment.codEnabled', 'payment.razorpayEnabled')
         `;
     },
 

@@ -4,6 +4,7 @@
 const { fail, text } = require('../../utils/access');
 const fileStore = require('../../utils/fileStore');
 const { audit, isEmail, isGstin, isMobile, isPincode, STATES } = require('../../utils/shop');
+const { isOnlineOn } = require('../Payments/paymentService');
 const requestDA = require('./requestDA');
 
 const ATTACH = { types: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], maxBytes: 5 * 1024 * 1024, maxFiles: 3 };
@@ -20,6 +21,7 @@ const todayInIndia = () => new Date(Date.now() + 5.5 * 3600000).toISOString().sl
 const isFilled = (value) => Boolean(value && String(value).trim() && !/^\[PLACEHOLDER\]/i.test(String(value).trim()));
 
 // How this request can be paid, following admin → Settings → Payments:
+//   ONLINE  Razorpay is on and its keys are set up (paid through /payments, so it is never saved as the chosen method)
 //   UPI   "Pay later via UPI" is on and a UPI ID is filled in
 //   BANK  the bank account and IFSC are filled in (bank transfer has no switch of its own)
 //   SHOP  "Cash on delivery / pay at shop" is on and the customer is collecting (pickup)
@@ -28,6 +30,7 @@ const isOn = (value) => String(value).toLowerCase() === 'true';
 const payOptions = async (fulfilmentType) => {
     const s = await requestDA.getPaymentSettings();
     const options = [];
+    if (isOnlineOn(s)) options.push('ONLINE');
     if (isOn(s['payment.upiLaterEnabled']) && isFilled(s['payment.upiId'])) options.push('UPI');
     if (isFilled(s['payment.bankAccount']) && isFilled(s['payment.bankIfsc'])) options.push('BANK');
     if (isOn(s['payment.codEnabled']) && fulfilmentType === 'PICKUP') options.push('SHOP');
@@ -182,7 +185,7 @@ exports.choosePayMethod = async (customerId, requestNo, method) => {
         const no = cleanNo(requestNo);
         await requestDA.withTransaction(async (tx) => {
             const r = await lockAcceptedUnpaid(tx, customerId, no);
-            if (!(await payOptions(r.FulfilmentType)).includes(method)) throw fail(400, 'Choose one of the payment options shown.');
+            if (method === 'ONLINE' || !(await payOptions(r.FulfilmentType)).includes(method)) throw fail(400, 'Choose one of the payment options shown.');
             if (r.PayMethod === method && !r.PayClaimedOn) return;
             await requestDA.setPayMethod(tx, r.RequestId, method);
             await requestDA.insertRequestHistory(tx, { requestId: r.RequestId, status: 'QUOTED', note: method === 'SHOP' ? "You'll pay at the shop when you collect." : `You chose to pay by ${PAY_LABEL[method]}.`, customerId });

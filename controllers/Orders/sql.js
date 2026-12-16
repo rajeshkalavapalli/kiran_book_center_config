@@ -20,6 +20,7 @@ module.exports = {
                 p.GstPercent,
                 p.HsnCode,
                 p.StockQty,
+                p.FreeShipping,
                 p.IsActive
             FROM dbo.Products p
             WHERE p.ProductId IN (${Array.from({ length: count }, (_, i) => `@P${i}`).join(', ')})
@@ -228,9 +229,28 @@ module.exports = {
                 o.CustomerNote,
                 o.CancelReason,
                 o.PlacedOn,
-                z.Name AS ZoneName
+                z.Name AS ZoneName,
+                z.EtaDays, -- usual delivery days of the zone, e.g. 4-7
+                s.ChangedOn AS PaymentSentOn, -- the customer said they've paid (the shop still has to confirm)
+                s.Note AS PaymentSentRef,
+                op.Note AS PaidOnlineNote -- e.g. Paid online by UPI (never the shop's own payment notes)
             FROM dbo.Orders o
             LEFT JOIN dbo.ShippingZones z ON z.ZoneId = o.ShippingZoneId
+            OUTER APPLY (
+                SELECT TOP 1 ChangedOn, Note
+                FROM dbo.OrderStatusHistory
+                WHERE OrderId = o.OrderId
+                  AND Status = 'PAYMENT_SENT'
+                ORDER BY HistoryId DESC
+            ) s
+            OUTER APPLY (
+                SELECT TOP 1 Note
+                FROM dbo.Payments
+                WHERE OrderId = o.OrderId
+                  AND Method = 'RAZORPAY'
+                  AND Direction = 'IN'
+                ORDER BY ReceivedOn
+            ) op
             WHERE o.OrderNo = @OrderNo
               AND o.CustomerId = @CustomerId;
 
@@ -246,6 +266,7 @@ module.exports = {
                 CASE WHEN p.CategoryId IS NULL THEN NULL ELSE p.Slug END AS Slug, -- no page to open once the shop deleted it
                 p.ProductType,
                 p.Author,
+                p.Publisher,
                 ${PRODUCT_IMAGE} AS Image
             FROM dbo.OrderItems i
             JOIN dbo.Orders o ON o.OrderId = i.OrderId
@@ -262,7 +283,7 @@ module.exports = {
             JOIN dbo.Orders o ON o.OrderId = h.OrderId
             WHERE o.OrderNo = @OrderNo
               AND o.CustomerId = @CustomerId
-              AND h.Status <> 'PAYMENT'
+              AND h.Status NOT IN ('PAYMENT', 'PAYMENT_SENT')
             ORDER BY h.HistoryId;
 
             SELECT
@@ -283,10 +304,23 @@ module.exports = {
             SELECT
                 OrderId,
                 OrderNo,
-                Status
+                Status,
+                PaymentMethod,
+                PaymentStatus
             FROM dbo.Orders WITH (UPDLOCK, ROWLOCK)
             WHERE OrderNo = @OrderNo
               AND CustomerId = @CustomerId
+        `;
+    },
+
+    GET_LAST_PAYMENT_SENT: () => {
+        return `
+            SELECT TOP 1
+                Note
+            FROM dbo.OrderStatusHistory
+            WHERE OrderId = @OrderId
+              AND Status = 'PAYMENT_SENT'
+            ORDER BY HistoryId DESC
         `;
     },
 
@@ -371,7 +405,7 @@ module.exports = {
                 ChangedOn
             FROM dbo.OrderStatusHistory
             WHERE OrderId = @OrderId
-              AND Status <> 'PAYMENT'
+              AND Status NOT IN ('PAYMENT', 'PAYMENT_SENT')
             ORDER BY HistoryId
         `;
     },
