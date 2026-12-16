@@ -11,6 +11,10 @@ exports.getProducts = async (orderBy, filters) => {
     return await customQuery(sql.GET_PRODUCTS(orderBy), filters);
 };
 
+exports.getSuggestions = async ({ start, word, any, top }) => {
+    return await customQuery(sql.GET_SUGGESTIONS(), { Start: start, Word: word, Any: any, Top: top });
+};
+
 exports.getFacets = async () => {
     const [values, [range]] = await multiQuery(sql.GET_FACETS());
     return { values, range };

@@ -176,6 +176,7 @@ module.exports = {
                 p.PricingMode,
                 p.DiscountPercent,
                 p.StockQty,
+                p.FreeShipping,
                 p.IsActive,
                 (SELECT TOP 1 StorageKey FROM dbo.ProductImages i WHERE i.ProductId = p.ProductId ORDER BY i.IsPrimary DESC, i.SortOrder) AS Image
             FROM dbo.CartItems ci
@@ -228,6 +229,7 @@ module.exports = {
                 p.PricingMode,
                 p.DiscountPercent,
                 p.StockQty,
+                p.FreeShipping,
                 p.ClassLevel,
                 (SELECT TOP 1 StorageKey FROM dbo.ProductImages i WHERE i.ProductId = p.ProductId ORDER BY i.IsPrimary DESC, i.SortOrder) AS Image
             FROM dbo.WishlistItems w

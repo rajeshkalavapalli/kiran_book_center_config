@@ -25,6 +25,7 @@ const PRODUCT_COLUMNS = `
                 p.SellingPrice,
                 p.GstPercent,
                 p.StockQty,
+                p.FreeShipping,
                 p.IsFeatured,
                 p.CreatedOn,
                 (SELECT TOP 1 StorageKey FROM dbo.ProductImages i WHERE i.ProductId = p.ProductId ORDER BY i.IsPrimary DESC, i.SortOrder) AS ImageKey`;
@@ -83,6 +84,45 @@ module.exports = {
             FROM F
             ORDER BY ${orderBy}
             OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY
+        `;
+    },
+
+    // The list under the search bar while the customer types. Best match first: titles that start with the letters,
+    // then words in the title, the author, the publisher, the class or subject, and last anywhere in the title.
+    // @Start = 'me%', @Word = '% me%' (a word further in), @Any = '%me%' or NULL when only a letter or two are typed.
+    GET_SUGGESTIONS: () => {
+        return `
+            WITH M AS (
+                SELECT ${PRODUCT_COLUMNS},
+                    CASE
+                        WHEN p.Title LIKE @Start THEN 1
+                        WHEN p.Title LIKE @Word THEN 2
+                        WHEN p.Author LIKE @Start OR p.Author LIKE @Word THEN 3
+                        WHEN p.Publisher LIKE @Start OR p.Publisher LIKE @Word THEN 4
+                        WHEN p.ClassLevel LIKE @Start OR p.Subject LIKE @Start OR p.Subject LIKE @Word OR p.Isbn LIKE @Start THEN 5
+                        WHEN p.Title LIKE @Any THEN 6
+                    END AS MatchRank
+                ${PRODUCT_FROM}
+                WHERE ${VISIBLE}
+            )
+            SELECT TOP (@Top)
+                ProductId,
+                ProductType,
+                Title,
+                Slug,
+                Author,
+                Publisher,
+                Edition,
+                ClassLevel,
+                Mrp,
+                PricingMode,
+                DiscountPercent,
+                SellingPrice,
+                StockQty,
+                ImageKey
+            FROM M
+            WHERE MatchRank IS NOT NULL
+            ORDER BY MatchRank, CASE WHEN StockQty > 0 THEN 0 ELSE 1 END, Title
         `;
     },
 
@@ -262,7 +302,6 @@ module.exports = {
                 Code,
                 Name,
                 Charge,
-                FreeAbove,
                 EtaDays
             FROM dbo.ShippingZones
             WHERE IsActive = 1

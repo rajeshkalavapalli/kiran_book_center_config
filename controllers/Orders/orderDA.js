@@ -86,6 +86,11 @@ exports.lockOrderByNo = async (tx, customerId, orderNo) => {
     return row || null;
 };
 
+exports.getLastPaymentSent = async (tx, orderId) => {
+    const [row] = await run(tx)(sql.GET_LAST_PAYMENT_SENT(), { OrderId: orderId });
+    return row || null;
+};
+
 exports.getOrderItems = async (tx, orderId) => {
     return await run(tx)(sql.GET_ORDER_ITEMS(), { OrderId: orderId });
 };

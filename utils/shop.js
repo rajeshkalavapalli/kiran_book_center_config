@@ -26,7 +26,7 @@ const zoneFor = async ({ pincode, state }, tx) => {
     const run = tx ? tx.run : customQuery;
     const [row] = await run(
         `DECLARE @ShopState NVARCHAR(60) = (SELECT SettingValue FROM dbo.ShopSettings WHERE SettingKey = 'shop.state');
-         SELECT TOP 1 z.ZoneId, z.Code, z.Name, z.Charge, z.FreeAbove, z.EtaDays, z.IsActive
+         SELECT TOP 1 z.ZoneId, z.Code, z.Name, z.Charge, z.EtaDays, z.IsActive
          FROM dbo.ShippingZones z
          WHERE z.Code = CASE
              WHEN EXISTS (SELECT 1 FROM dbo.ShippingZonePincodes p JOIN dbo.ShippingZones lz ON lz.ZoneId = p.ZoneId AND lz.Code = 'LOCAL' WHERE p.Pincode = @Pincode) THEN 'LOCAL'
@@ -37,7 +37,8 @@ const zoneFor = async ({ pincode, state }, tx) => {
     return row && row.IsActive ? row : null;
 };
 
-const deliveryCharge = (zone, subtotal) => (!zone ? 0 : zone.FreeAbove && subtotal >= Number(zone.FreeAbove) ? 0 : money(zone.Charge));
+// Free when every product in the bag has free shipping; otherwise the area's charge, once for the whole order.
+const deliveryCharge = (zone, items) => (!zone || items.every((i) => i.FreeShipping) ? 0 : money(zone.Charge));
 
 // Moves stock and writes the ledger in the caller's transaction. Refuses to go below zero.
 const moveStock = async (tx, { productId, change, reason, refId = null, note = null }) => {

@@ -8,6 +8,7 @@ const router = express.Router();
 router.get('/settings/public', catalogueHandler.getShopSettings);
 router.get('/categories', catalogueHandler.getCategories);
 router.get('/products', catalogueHandler.getProducts);
+router.get('/suggest', catalogueHandler.getSuggestions);
 router.get('/facets', catalogueHandler.getFacets);
 router.get('/products/:slug', catalogueHandler.getProductBySlug);
 router.get('/home', catalogueHandler.getHomePage);
