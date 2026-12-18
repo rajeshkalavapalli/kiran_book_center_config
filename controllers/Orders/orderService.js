@@ -4,7 +4,7 @@
 // Each exported function: try → do the work → return the result; catch → log unexpected errors → throw to the handler.
 const { fail, text, money } = require('../../utils/access');
 const { issueToken } = require('../../utils/auth');
-const { allSettings, isOn, zoneFor, deliveryCharge, moveStock, audit, isPincode, STATES } = require('../../utils/shop');
+const { allSettings, isOn, zoneFor, deliveryCharge, moveStock, audit, isPincode, cleanUtr, utrProblem, STATES } = require('../../utils/shop');
 const { validateNew, createCustomer, publicCustomer } = require('../Auth/authService');
 const { cleanAddress, saveAddress } = require('../Account/accountService');
 const { isOnlineOn, holdMinutes } = require('../Payments/paymentService');
@@ -209,8 +209,9 @@ exports.getOrderByNo = async (customerId, orderNo) => {
 exports.markPaymentSent = async (customerId, orderNo, reference) => {
     try {
         const no = cleanNo(orderNo);
-        const ref = text(reference, 100);
-        if (ref && !/^[A-Za-z0-9 /-]{4,100}$/.test(ref)) throw fail(400, 'Enter the reference as shown in your UPI or bank app (letters and numbers only).');
+        const ref = cleanUtr(text(reference, 100));
+        const problem = utrProblem(ref, true); // orders are paid by UPI
+        if (problem) throw fail(400, problem);
         const saved = await orderDA.withTransaction(async (tx) => {
             const o = await orderDA.lockOrderByNo(tx, customerId, no);
             if (!o) throw fail(404, 'Order not found.');

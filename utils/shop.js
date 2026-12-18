@@ -73,6 +73,14 @@ const audit = async ({ actorId = null, action, entityType = null, entityId = nul
 /* ---------------- validation ---------------- */
 const isMobile = (v) => /^[6-9]\d{9}$/.test(String(v || '').trim());
 const isPincode = (v) => /^[1-9]\d{5}$/.test(String(v || '').trim());
+// The UTR a customer gives after paying: UPI shows 12 digits; bank transfers (NEFT, IMPS, RTGS) 12 to 22 letters and numbers.
+const cleanUtr = (v) => String(v || '').toUpperCase().replace(/[\s-]/g, '');
+const utrProblem = (utr, upi) => {
+    if (!utr) return upi ? 'Enter the 12-digit UPI reference (UTR) from your UPI app.' : 'Enter the bank reference (UTR) from your bank app.';
+    if (upi ? !/^\d{12}$/.test(utr) : !/^[A-Z0-9]{12,22}$/.test(utr))
+        return upi ? 'The UPI reference (UTR) is 12 digits. Please check it in your UPI app.' : 'The bank reference (UTR) is 12 to 22 letters and numbers. Please check it in your bank app.';
+    return '';
+};
 const isEmail = (v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v).trim());
 const isGstin = (v) => !v || /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(v).trim().toUpperCase());
 const passwordProblem = (p) => {
@@ -89,4 +97,4 @@ const STATES = [
     'Uttar Pradesh', 'Uttarakhand', 'West Bengal',
 ];
 
-module.exports = { publicSettings, allSettings, isOn, zoneFor, deliveryCharge, moveStock, audit, isMobile, isPincode, isEmail, isGstin, passwordProblem, STATES };
+module.exports = { publicSettings, allSettings, isOn, zoneFor, deliveryCharge, moveStock, audit, isMobile, isPincode, isEmail, isGstin, passwordProblem, cleanUtr, utrProblem, STATES };

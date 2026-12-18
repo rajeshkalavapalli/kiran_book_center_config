@@ -3,7 +3,7 @@
 // Each exported function: try → do the work → return the result; catch → log unexpected errors → throw to the handler.
 const { fail, text } = require('../../utils/access');
 const fileStore = require('../../utils/fileStore');
-const { audit, isEmail, isGstin, isMobile, isPincode, STATES } = require('../../utils/shop');
+const { audit, cleanUtr, isEmail, isGstin, isMobile, isPincode, utrProblem, STATES } = require('../../utils/shop');
 const { isOnlineOn } = require('../Payments/paymentService');
 const requestDA = require('./requestDA');
 
@@ -203,11 +203,12 @@ exports.choosePayMethod = async (customerId, requestNo, method) => {
 exports.markPaymentSent = async (customerId, requestNo, reference) => {
     try {
         const no = cleanNo(requestNo);
-        const ref = text(reference, 100);
-        if (ref && !/^[A-Za-z0-9 /-]{4,100}$/.test(ref)) throw fail(400, 'Enter the reference as shown in your UPI or bank app (letters and numbers only).');
+        const ref = cleanUtr(text(reference, 100));
         await requestDA.withTransaction(async (tx) => {
             const r = await lockAcceptedUnpaid(tx, customerId, no);
             if (r.PayMethod !== 'UPI' && r.PayMethod !== 'BANK') throw fail(409, 'Choose UPI or bank transfer first.');
+            const problem = utrProblem(ref, r.PayMethod === 'UPI');
+            if (problem) throw fail(400, problem);
             if (r.PayClaimedOn) return;
             await requestDA.markPayClaimed(tx, r.RequestId, ref);
             await requestDA.insertRequestHistory(tx, { requestId: r.RequestId, status: 'QUOTED', note: `You told the shop you've paid by ${PAY_LABEL[r.PayMethod]}${ref ? ` (ref ${ref})` : ''}. Waiting for the shop to confirm.`, customerId });
