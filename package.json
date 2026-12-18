@@ -1,6 +1,6 @@
 {
   "name": "kiran-book-center-config",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "description": "Kiran Book Center customer API: catalogue, accounts, cart, checkout, orders, tracking and requests.",
   "main": "app.js",
   "private": true,

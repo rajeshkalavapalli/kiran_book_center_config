@@ -1,5 +1,9 @@
 # kiran book center config
 
+# V0.1.18
+- "I've paid" needs the UTR: 12 digits for UPI (orders and quotes), 12 to 22 letters and numbers for bank transfers; spaces are ignored, and a missing or wrong UTR is refused with a clear message
+- Order and request numbers start from 1 (KBC-000001, REQ-000001) once database/13_numbers_from_one.sql is run
+
 # V0.1.17
 - Waits for a sleeping database to wake up (Azure SQL auto-pause) for up to about a minute instead of failing the first request
 - Reads are tried again after a dropped connection; writes are never sent twice
